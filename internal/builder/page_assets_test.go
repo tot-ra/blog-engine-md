@@ -124,6 +124,28 @@ Body text.`
 	}
 }
 
+func TestPageBuilder_StripsHeadingMatchingDashedFilename(t *testing.T) {
+	for _, name := range []string{"Count bees - on the edge", "Client-side app"} {
+		pagePath := filepath.Join(t.TempDir(), name+".md")
+		if err := os.WriteFile(pagePath, []byte("# "+name+"\n\n## Purpose\nBody text."), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		builder := NewPageBuilder("https://example.com", "en", map[string]struct{}{"en": {}})
+		page, err := builder.Build(ContentFile{Path: pagePath, RelativePath: name + ".md"})
+		if err != nil {
+			t.Fatalf("Build failed: %v", err)
+		}
+
+		if strings.Contains(page.Content, "<h1") {
+			t.Fatalf("duplicate h1 was rendered for %q:\n%s", name, page.Content)
+		}
+		if strings.Contains(page.Title, "  ") {
+			t.Fatalf("title has repeated spaces: %q", page.Title)
+		}
+	}
+}
+
 func TestPageBuilder_KeepsDistinctLeadingH1(t *testing.T) {
 	tmpDir := t.TempDir()
 	pagePath := filepath.Join(tmpDir, "content", "feature.md")

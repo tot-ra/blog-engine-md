@@ -237,6 +237,7 @@ func (b *PageBuilder) Build(file ContentFile) (*Page, error) {
 		title = strings.TrimSuffix(title, ext)
 		title = strings.ReplaceAll(title, "-", " ")
 		title = strings.ReplaceAll(title, "_", " ")
+		title = strings.Join(strings.Fields(title), " ")
 	}
 
 	var htmlContent, renderContent string
@@ -533,8 +534,13 @@ func sameHeadingText(a, b string) bool {
 	return strings.EqualFold(normalizeHeadingText(a), normalizeHeadingText(b))
 }
 
+// headingSeparators maps dashes and underscores to spaces.
+// WHY: filename-derived titles lose "-" and "_", so "Foo - bar.md" gets the title
+// "Foo   bar" and must still match its own "# Foo - bar" heading.
+var headingSeparators = strings.NewReplacer("-", " ", "_", " ", "–", " ", "—", " ")
+
 func normalizeHeadingText(text string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	return strings.Join(strings.Fields(headingSeparators.Replace(text)), " ")
 }
 
 // extractTOC extracts table of contents from markdown content
