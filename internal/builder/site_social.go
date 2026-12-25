@@ -4,10 +4,27 @@ import (
 	"html"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/tot-ra/blog-engine/internal/assets"
+)
+
+var (
+	excerptEmbedRe     = regexp.MustCompile(`(?is)<iframe\b[^>]*>.*?</iframe\s*>|<video\b[^>]*>.*?</video\s*>|<audio\b[^>]*>.*?</audio\s*>|<object\b[^>]*>.*?</object\s*>`)
+	excerptAutolinkRe  = regexp.MustCompile(`<(https?://[^>\s]+)>`)
+	excerptTagStartRe  = regexp.MustCompile(`^</?([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)`)
+	excerptParagraphRe = regexp.MustCompile(`(?is)<p(?:\s[^>]*)?>(.*?)</p\s*>`)
+	// Requires a tag name right after "<", so "a < b" stays text. Quoted attribute
+	// values may contain ">".
+	excerptTagRe = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:[\s/](?:"[^"]*"|'[^']*'|[^'">])*)?>`)
+
+	excerptInlineTags = map[string]struct{}{
+		"a": {}, "abbr": {}, "b": {}, "br": {}, "cite": {}, "code": {}, "del": {}, "em": {},
+		"i": {}, "ins": {}, "kbd": {}, "mark": {}, "q": {}, "s": {}, "small": {}, "span": {},
+		"strong": {}, "sub": {}, "sup": {}, "time": {}, "u": {},
+	}
 )
 
 func (b *SiteBuilder) resolveSocialImageURL(page *Page) string {
@@ -177,34 +194,97 @@ func (b *SiteBuilder) metaDescriptionForPage(page *Page) string {
 	return strings.TrimSpace(b.config.SEO.DefaultDesc)
 }
 
+// markdownExcerpt returns the first visible text of a page as plain text.
+//
+// WHY: pages often open with an embed, a layout <div> or a comment. Templates escape
+// the excerpt, so any markup left here is shown to visitors as literal "<iframe ...".
 func markdownExcerpt(raw string, maxRunes int) string {
 	if maxRunes <= 0 {
 		maxRunes = 200
 	}
 
+	raw = htmlCommentRe.ReplaceAllString(raw, "\n")
+	raw = htmlHiddenBlockRe.ReplaceAllString(raw, "\n")
+	raw = excerptEmbedRe.ReplaceAllString(raw, "\n")
+
 	lines := strings.Split(raw, "\n")
-	for _, line := range lines {
-		s := strings.TrimSpace(line)
-		if s == "" {
+	fence := ""
+	fencedText := "" // fallback for pages that contain nothing but a code block
+	for i := 0; i < len(lines); i++ {
+		s := strings.TrimSpace(lines[i])
+		if fence != "" {
+			if strings.HasPrefix(s, fence) {
+				fence = ""
+			} else if fencedText == "" && !strings.HasPrefix(s, "<") {
+				fencedText = strings.Join(strings.Fields(s), " ")
+			}
 			continue
 		}
-		if strings.HasPrefix(s, "#") || strings.HasPrefix(s, "![") || strings.HasPrefix(s, "<!--") {
+		if strings.HasPrefix(s, "```") || strings.HasPrefix(s, "~~~") {
+			fence = s[:3]
+			continue
+		}
+		s = strings.TrimSpace(strings.TrimLeft(s, ">"))
+		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "![") {
+			continue
+		}
+
+		if strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ") {
+			s = strings.TrimSpace(s[2:])
+		}
+
+		if startsHTMLBlock(s) {
+			// As in CommonMark, an HTML block lasts until the next blank line.
+			start := i
+			for i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
+				i++
+			}
+			if text := firstHTMLParagraphText(strings.Join(lines[start:i+1], "\n")); text != "" {
+				return truncateExcerpt(text, maxRunes)
+			}
 			continue
 		}
 
 		s = excerptLinkRe.ReplaceAllString(s, "$1")
+		s = excerptAutolinkRe.ReplaceAllString(s, "$1")
+		s = excerptTagRe.ReplaceAllString(s, "")
 		s = strings.ReplaceAll(s, "`", "")
+		s = strings.ReplaceAll(s, "**", "")
 		s = strings.Join(strings.Fields(s), " ")
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
+		if s != "" {
+			return truncateExcerpt(s, maxRunes)
 		}
-		if utf8.RuneCountInString(s) <= maxRunes {
-			return s
-		}
-		runes := []rune(s)
-		return strings.TrimSpace(string(runes[:maxRunes])) + "..."
 	}
 
+	return truncateExcerpt(fencedText, maxRunes)
+}
+
+// startsHTMLBlock reports whether a line opens (or closes) an HTML element that is not
+// inline formatting. "<strong>Note</strong> text" is still an ordinary text line.
+func startsHTMLBlock(line string) bool {
+	m := excerptTagStartRe.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	_, inline := excerptInlineTags[strings.ToLower(m[1])]
+	return !inline
+}
+
+// firstHTMLParagraphText returns the text of the first non-empty <p> in an HTML block.
+// Product and research pages write their lead paragraph this way.
+func firstHTMLParagraphText(block string) string {
+	for _, m := range excerptParagraphRe.FindAllStringSubmatch(block, -1) {
+		text := html.UnescapeString(excerptTagRe.ReplaceAllString(m[1], ""))
+		if text = strings.Join(strings.Fields(text), " "); text != "" {
+			return text
+		}
+	}
 	return ""
+}
+
+func truncateExcerpt(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	return strings.TrimSpace(string([]rune(s)[:maxRunes])) + "..."
 }
