@@ -142,11 +142,19 @@ func (b *SiteBuilder) collectBlogPosts() []*Page {
 		}
 	}
 	sort.Slice(posts, func(i, j int) bool {
-		di := posts[i].Frontmatter.Date
-		dj := posts[j].Frontmatter.Date
-		return di.After(dj)
+		return newerPageFirst(posts[i], posts[j])
 	})
 	return posts
+}
+
+// newerPageFirst orders pages by date, newest first, then by URL.
+// WHY: pages come from a map, so same-day posts would otherwise swap places
+// between builds of the same content.
+func newerPageFirst(a, b *Page) bool {
+	if !a.Frontmatter.Date.Equal(b.Frontmatter.Date) {
+		return a.Frontmatter.Date.After(b.Frontmatter.Date)
+	}
+	return a.URL < b.URL
 }
 
 // collectTagPages returns all source-backed pages with tags, sorted newest first.
@@ -202,7 +210,7 @@ func buildBlogTimeline(posts []*Page, maxPerYear int) []renderer.TimelineYear {
 	for _, year := range years {
 		pages := byYear[year]
 		sort.Slice(pages, func(i, j int) bool {
-			return pages[i].Frontmatter.Date.After(pages[j].Frontmatter.Date)
+			return newerPageFirst(pages[i], pages[j])
 		})
 		if len(pages) > maxPerYear {
 			pages = pages[:maxPerYear]
@@ -235,7 +243,7 @@ func (b *SiteBuilder) collectBlogPostsByLanguage() map[string][]*Page {
 	}
 	for lang := range out {
 		sort.Slice(out[lang], func(i, j int) bool {
-			return out[lang][i].Frontmatter.Date.After(out[lang][j].Frontmatter.Date)
+			return newerPageFirst(out[lang][i], out[lang][j])
 		})
 	}
 	return out
@@ -498,7 +506,7 @@ func (b *SiteBuilder) buildSectionTimeline(root *renderer.NavNode, language stri
 	}
 
 	sort.Slice(pages, func(i, j int) bool {
-		return pages[i].Frontmatter.Date.After(pages[j].Frontmatter.Date)
+		return newerPageFirst(pages[i], pages[j])
 	})
 
 	return buildBlogTimeline(pages, maxPerYear)

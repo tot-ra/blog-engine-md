@@ -124,7 +124,7 @@ func sectionChildrenFromNode(node *NavNode) []SectionChild {
 		children = append(children, SectionChild{
 			Title:     child.Title,
 			URL:       child.URL,
-			IsSection: child.Type == "section",
+			IsSection: child.isSection(),
 		})
 	}
 	return children

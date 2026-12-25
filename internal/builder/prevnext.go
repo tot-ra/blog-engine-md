@@ -59,9 +59,7 @@ func (g *PrevNextGenerator) generateForBlog(page *Page, allPages map[string]*Pag
 
 	// Sort by date descending (newest first)
 	sort.SliceStable(blogPosts, func(i, j int) bool {
-		a := blogPosts[i].Frontmatter.Date
-		b := blogPosts[j].Frontmatter.Date
-		return a.After(b)
+		return newerPageFirst(blogPosts[i], blogPosts[j])
 	})
 
 	// Find current page index

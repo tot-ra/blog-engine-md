@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tot-ra/blog-engine/internal/parser"
@@ -311,5 +312,27 @@ func TestBuildTree_CollapsedSelfNamedPageDoesNotLabelGrandparent(t *testing.T) {
 	}
 	if blogNode.Title != "Блог" {
 		t.Fatalf("expected blog index to keep segment label, got %q", blogNode.Title)
+	}
+}
+
+func TestBuildTree_IsStableAndPutsSectionsFirst(t *testing.T) {
+	pages := map[string]*Page{
+		"a":  {ID: "a", Title: "Alpha page", URL: "/docs/alpha/", Type: TypeDoc, Frontmatter: &parser.Frontmatter{}},
+		"b":  {ID: "b", Title: "Beta page", URL: "/docs/beta/", Type: TypeDoc, Frontmatter: &parser.Frontmatter{}},
+		"y":  {ID: "y", Title: "Young", URL: "/docs/young/", Type: TypeDoc, Frontmatter: &parser.Frontmatter{}},
+		"y1": {ID: "y1", Title: "Nested", URL: "/docs/young/nested/", Type: TypeDoc, Frontmatter: &parser.Frontmatter{}},
+		"z1": {ID: "z1", Title: "Nested", URL: "/docs/zoo/nested/", Type: TypeDoc, Frontmatter: &parser.Frontmatter{}},
+	}
+
+	want := "/docs/young/ /docs/zoo/ /docs/alpha/ /docs/beta/"
+	// Repeat because map iteration order differs between runs.
+	for i := 0; i < 50; i++ {
+		var urls []string
+		for _, child := range NewNavigationBuilder().BuildTree(pages).ByPath["/docs/"].Children {
+			urls = append(urls, child.URL)
+		}
+		if got := strings.Join(urls, " "); got != want {
+			t.Fatalf("run %d: order = %q, want %q", i, got, want)
+		}
 	}
 }

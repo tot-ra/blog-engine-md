@@ -163,7 +163,7 @@ func filterRenderableBlogPosts(posts []*Page) []*Page {
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].Frontmatter.Date.After(out[j].Frontmatter.Date)
+		return newerPageFirst(out[i], out[j])
 	})
 	return out
 }

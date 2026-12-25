@@ -67,7 +67,7 @@ func (nb *NavigationBuilder) BuildTree(pages map[string]*Page) *NavTree {
 	}
 
 	// Insert each page into the tree
-	for _, page := range pages {
+	for _, page := range pagesByURL(pages) {
 		if page.Frontmatter != nil {
 			if page.Frontmatter.HideNav || strings.TrimSpace(page.Frontmatter.RedirectURL) != "" {
 				continue
@@ -80,6 +80,31 @@ func (nb *NavigationBuilder) BuildTree(pages map[string]*Page) *NavTree {
 	nb.sortChildren(tree.Root)
 
 	return tree
+}
+
+// pagesByURL returns pages sorted by URL, so parents come before their children.
+// WHY: map iteration order is random. Insertion order decides node types, labels
+// and ties in sorting, so menus used to change between builds of the same content.
+func pagesByURL(pages map[string]*Page) []*Page {
+	sorted := make([]*Page, 0, len(pages))
+	for _, page := range pages {
+		if page != nil {
+			sorted = append(sorted, page)
+		}
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].URL != sorted[j].URL {
+			return sorted[i].URL < sorted[j].URL
+		}
+		return sorted[i].SourcePath < sorted[j].SourcePath
+	})
+	return sorted
+}
+
+// isSection reports whether the node groups other nodes. A folder with its own
+// index page has type "page", but it is still a section in menus.
+func (n *NavNode) isSection() bool {
+	return n.Type == "section" || len(n.Children) > 0
 }
 
 // insertPage inserts a page into the navigation tree, creating intermediate section nodes as needed
@@ -175,8 +200,8 @@ func (nb *NavigationBuilder) sortChildren(node *NavNode) {
 			return a.Order < b.Order
 		}
 		// Sections first, then pages when neither side has a stronger explicit order
-		if a.Type != b.Type {
-			return a.Type == "section"
+		if a.isSection() != b.isSection() {
+			return a.isSection()
 		}
 		// Alphabetical by title
 		return strings.ToLower(a.Title) < strings.ToLower(b.Title)
@@ -214,8 +239,8 @@ func collectRouteTitles(pages map[string]*Page) map[string]string {
 	}
 
 	candidates := make(map[string]routeTitle, len(pages))
-	for _, page := range pages {
-		if page == nil || strings.TrimSpace(page.URL) == "" {
+	for _, page := range pagesByURL(pages) {
+		if strings.TrimSpace(page.URL) == "" {
 			continue
 		}
 		if page.Frontmatter != nil && strings.TrimSpace(page.Frontmatter.RedirectURL) != "" {
